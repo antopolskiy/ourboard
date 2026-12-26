@@ -1,0 +1,11 @@
+[Unit]
+Description=Fixed-size filesystem for the OurBoard database
+
+[Mount]
+What=/var/lib/ourboard-postgres.img
+Where=/var/lib/ourboard/postgres
+Type=ext4
+Options=loop,nodev,nosuid,noexec
+
+[Install]
+WantedBy=local-fs.target

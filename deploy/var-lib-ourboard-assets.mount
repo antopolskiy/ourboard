@@ -1,0 +1,11 @@
+[Unit]
+Description=Fixed-size filesystem for images uploaded to OurBoard
+
+[Mount]
+What=/var/lib/ourboard-assets.img
+Where=/var/lib/ourboard/assets
+Type=ext4
+Options=loop,nodev,nosuid,noexec
+
+[Install]
+WantedBy=local-fs.target

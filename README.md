@@ -305,6 +305,8 @@ docker push raimohanska/ourboard:latest
 
 OurBoard is made to be easy to deploy and host. It consists of a single Node.js process that needs a PostgreSQL database for storing data. Using environment variables (see below) you can set the URL for the database and optionally configure OurBoard to use S3 for image assets and Google for authentication. By default it comes without authentication / authorization and stores image assets in the local file system.
 
+To run it on your own server with Docker Compose behind an existing HTTPS proxy, see [deploy/README.md](deploy/README.md).
+
 ### Heroku
 
 If it suits you, Heroku is likely to be the easiest way to host your own OurBoard server. You should be able to host your own OurBoard instance pretty easily in Heroku. This repository should be runnable as-is,
