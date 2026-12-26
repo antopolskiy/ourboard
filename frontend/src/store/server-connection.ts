@@ -144,6 +144,19 @@ export function GenericServerConnection(
 
     function send(e: UIEvent | EventWrapper) {
         //console.log("Sending", e)
+        if ("action" in e && e.action === "board.add" && connectionStatus.get() !== "connected") {
+            // Unlike changes to a board, nothing sends this again, and the user would wait for the board forever
+            connectionStatus
+                .pipe(
+                    L.changes,
+                    L.filter((s: ConnectionStatus) => s === "connected"),
+                    L.take(1),
+                )
+                .forEach(() => {
+                    send(e)
+                })
+            return
+        }
         let wrapper: EventWrapper
         if ("action" in e) {
             sentUIEvents.push(e)

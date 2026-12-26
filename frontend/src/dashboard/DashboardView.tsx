@@ -294,8 +294,14 @@ const CreateBoardOptions = ({
                     <BoardAccessPolicyEditor {...{ accessPolicy, user: s }} />
                 ) : (
                     <small className={styles.disclaimer}>
-                        Anonymously created boards are accessible to anyone with a link. You may{" "}
-                        <a onClick={signIn}>sign in</a> first in order to restrict access to your new board.
+                        Anonymously created boards are accessible to anyone with a link.
+                        {canLogin(s) && (
+                            <>
+                                {" "}
+                                You may <a onClick={signIn}>sign in</a> first in order to restrict access to your new
+                                board.
+                            </>
+                        )}
                     </small>
                 ),
             )}
