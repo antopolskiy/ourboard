@@ -170,27 +170,33 @@ describe("board robustness", () => {
     })
 
     it("limits the size of events and boards", async () => {
-        const state = await addBoard(newBoard("large"))
-        const { id } = state.board
         const notes = (count: number) => _.range(count).map(() => newNote("x"))
+        const byId = (items: Item[]) => Object.fromEntries(items.map((item) => [item.id, item]))
+        const state = await addBoard({ ...newBoard("large"), items: byId(notes(10000)) })
+        const { id } = state.board
         expect(() => update(state, addItem(id, ...notes(2001)))).toThrow("too many items")
-        for (const batch of _.chunk(notes(10000), 2000)) update(state, addItem(id, ...batch))
         expect(() => update(state, addItem(id, newNote("one more")))).toThrow("full")
         expect(Object.keys(state.board.items)).toHaveLength(10000)
 
-        const items = Object.fromEntries(notes(10001).map((note) => [note.id, note]))
-        await expect(addBoard({ ...newBoard("too large"), items })).rejects.toThrow("too large")
+        await expect(addBoard({ ...newBoard("too large"), items: byId(notes(10001)) })).rejects.toThrow("full")
+
+        // Also by size, not only by number
+        const large = byId(_.range(11).map(() => newNote("x".repeat(3_000_000))))
+        await expect(addBoard({ ...newBoard("too large"), items: large })).rejects.toThrow("full")
     })
 
     it("limits how much one board can add to its history at once", async () => {
         const state = await addBoard(newBoard("busy"))
         const { id } = state.board
         const text = "x".repeat(3_000_000)
-        for (const _i of _.range(3)) update(state, addItem(id, newNote(text)))
+        for (const _i of _.range(6)) update(state, addItem(id, newNote(text)))
         expect(() => update(state, addItem(id, newNote(text)))).toThrow("Too many changes")
         await vi.waitFor(() => expect(state.unsavedSize).toBe(0), 5000)
         update(state, addItem(id, newNote(text)))
-        expect(state.board.serial).toBe(4)
+        expect(state.board.serial).toBe(7)
+        // The database needs hundreds of megabytes for these 600 kB
+        const many = { ...newNote("x"), values: _.range(200_000).map(() => []) }
+        expect(() => update(state, addItem(id, many))).toThrow("Too many changes")
     }, 10000)
 
     it("leaves large history as it is when compacting", async () => {
@@ -198,12 +204,12 @@ describe("board robustness", () => {
         await createBoard(board)
         const text = "x".repeat(3_000_000)
         const savedAt = new Date()
-        for (const serial of [1, 2, 3, 4]) {
+        for (const serial of _.range(1, 8)) {
             const event = { ...entry(addItem(board.id, newNote(text))), serial }
             await inTransaction((c) => storeEventHistoryBundle(board.id, [event], serial, null, c, savedAt))
         }
         expect(await quickCompactBoardHistory(board.id)).toBe(0)
-        expect(Object.keys((await fetchBoard(board.id))?.board.items ?? {})).toHaveLength(4)
+        expect(Object.keys((await fetchBoard(board.id))?.board.items ?? {})).toHaveLength(7)
     }, 10000)
 
     it("keeps a continuous history for a board created with items", async () => {

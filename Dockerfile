@@ -25,6 +25,7 @@ RUN yarn build
 FROM node:26-bookworm AS runner
 
 COPY --from=builder /usr/src/app/backend/dist/index.js /usr/src/app/backend/dist/index.js
+COPY --from=builder /usr/src/app/backend/dist/crdt-check/index.js /usr/src/app/backend/dist/crdt-check/index.js
 COPY --from=builder /usr/src/app/backend/migrations /usr/src/app/backend/migrations
 COPY --from=builder /usr/src/app/frontend/dist /usr/src/app/frontend/dist
 WORKDIR /usr/src/app

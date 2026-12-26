@@ -48,7 +48,7 @@
   "scripts": {
     "start": "node --enable-source-maps .",
     "dev": "npm-run-all --parallel watch",
-    "build": "tsc && ncc build dist/backend/src/server.js -o dist",
+    "build": "tsc && ncc build dist/backend/src/server.js -o dist && ncc build dist/backend/src/crdt-check.js -o dist/crdt-check",
     "watch": "tsc-watch --onSuccess \"node --enable-source-maps dist/backend/src/server.js\" --preserveWatchOutput",
     "watch-ts": "tsc-watch --preserveWatchOutput"
   },

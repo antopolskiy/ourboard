@@ -2,7 +2,7 @@ import expressWs from "express-ws"
 import * as Y from "yjs"
 import { updateBoardCrdt } from "./board-state"
 import { getBoardHistoryCrdtUpdates } from "./board-store"
-import { mergeCrdtUpdates } from "./crdt-updates"
+import { assertLoadable, mergeCrdtUpdates } from "./crdt-updates"
 import { withDBClient } from "./db"
 import { getSessionIdFromCookies } from "./http-session"
 import { getSessionById } from "./websocket-sessions"
@@ -31,11 +31,6 @@ export const yWebSocketServer = new YWebSocketServer({
     persistence: {
         bindState: async (docName, ydoc) => {
             const boardId = docName
-            const storage = "storage"
-            // Before loading, because clients can already send edits meanwhile
-            ydoc.on("update", (update: Uint8Array, origin: unknown) => {
-                if (origin !== storage) updateBoardCrdt(boardId, update)
-            })
             const updates = await withDBClient(async (client) => getBoardHistoryCrdtUpdates(client, boardId))
             const update = await mergeCrdtUpdates(updates)
 
@@ -45,8 +40,13 @@ export const yWebSocketServer = new YWebSocketServer({
                 updateBoardCrdt(boardId, initUpdate)
             } else {
                 console.log(`Loaded ${updates.length} CRDT updates from DB for board ${boardId}`)
-                Y.applyUpdate(ydoc, update, storage)
+                await assertLoadable(update)
+                Y.applyUpdate(ydoc, update)
             }
+
+            ydoc.on("update", (update: Uint8Array) => {
+                updateBoardCrdt(boardId, update)
+            })
         },
         writeState: async () => {
             // TODO: needed?

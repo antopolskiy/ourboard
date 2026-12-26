@@ -137,7 +137,7 @@ export async function fetchBoard(id: Id): Promise<BoardAndAccessTokens | null> {
 
 // The server has to be able to load everything it has stored. Otherwise, opening a board could end the process, over and
 // over as visitors reconnect. These keep the memory and time needed far below the limits.
-export const MAX_BUNDLE_SIZE = 10_000_000
+export const MAX_BUNDLE_SIZE = 20_000_000
 const MAX_CRDT_SIZE = 10_000_000
 
 /** Returns the board with its serial and items as they were saved, see saveBoardSnapshot */
@@ -431,13 +431,19 @@ export type BoardHistoryBundle = {
     crdt_update: Uint8Array | null
 }
 
-/** The size of what getBoardHistoryBundlesWithLastSerialsBetween would return */
+/** Roughly the memory needed for getBoardHistoryBundlesWithLastSerialsBetween, counting 100 bytes for each value */
 export async function getBoardHistorySize(client: PoolClient, id: Id, lsMin: Serial, lsMax: Serial): Promise<number> {
     const { rows } = await client.query(
         `
-        SELECT coalesce(sum(octet_length(events::text) + coalesce(octet_length(crdt_update), 0)), 0)::float AS size
-        FROM board_event
-        WHERE board_id=$1 AND last_serial >= $2 AND last_serial <= $3
+        SELECT coalesce(sum(
+            octet_length(json) + 100 * (length(json) - length(replace(json, ',', '')))
+            + coalesce(octet_length(crdt_update), 0)
+        ), 0)::float AS size
+        FROM (
+            SELECT events::text AS json, crdt_update
+            FROM board_event
+            WHERE board_id=$1 AND last_serial >= $2 AND last_serial <= $3
+        ) AS bundles
         `,
         [id, lsMin, lsMax],
     )

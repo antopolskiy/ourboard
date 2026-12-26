@@ -24,8 +24,15 @@ export default class YWebSocketServer {
         console.log(`YJS connection established for ${docName}`)
 
         doc.addConnection(conn)
+        // Messages wait until the document is loaded. Edits arriving before that would not be saved.
+        const loaded = this.docs.getYDocAndWaitForFetch(docName)
         // listen and reply to events
-        conn.on("message", (message: ArrayBuffer) => messageListener(conn, doc, readOnly, new Uint8Array(message)))
+        conn.on("message", (message: ArrayBuffer) => {
+            loaded.then(
+                () => messageListener(conn, doc, readOnly, new Uint8Array(message)),
+                () => {}, // The connection gets closed
+            )
+        })
 
         // Check if connection is still alive
         let pongReceived = true
@@ -52,6 +59,8 @@ export default class YWebSocketServer {
         conn.on("pong", () => {
             pongReceived = true
         })
+        // The client answers with all it has that is missing here, so this also has to wait
+        await loaded
         // put the following in a variables in a block so the interval handlers don't keep in in
         // scope
         {

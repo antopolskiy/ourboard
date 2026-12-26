@@ -1,5 +1,5 @@
 import { boardReducer } from "../../common/src/board-reducer"
-import { Board, BoardCursorPositions, BoardHistoryEntry, Id } from "../../common/src/domain"
+import { Board, BoardCursorPositions, BoardHistoryEntry, Connection, Id, Item } from "../../common/src/domain"
 import { sleep } from "../../common/src/sleep"
 import { createAccessToken, createBoard, fetchBoard, MAX_BUNDLE_SIZE, storeEventHistoryBundle } from "./board-store"
 import { quickCompactBoardHistory } from "./compact-history"
@@ -109,9 +109,7 @@ export function updateBoards(boardState: ServerSideBoardState, appEvent: BoardHi
     if (performance.now() - started > MAX_EVENT_MS) {
         throw Error("Event is too slow to apply")
     }
-    if (boardSize(updatedBoard) > Math.max(boardSize(boardState.board), MAX_BOARD_SIZE)) {
-        throw Error("Board is full")
-    }
+    assertNotFull(updatedBoard, boardState.board)
 
     boardState.board = updatedBoard
     boardState.recentEvents.push(eventWithSerial)
@@ -123,10 +121,31 @@ export function updateBoards(boardState: ServerSideBoardState, appEvent: BoardHi
 // accepted event is applied again on each load of the board, until the next snapshot.
 const MAX_EVENT_SIZE = 2000
 const MAX_EVENT_MS = 1000
-const MAX_BOARD_SIZE = 10000
+const MAX_BOARD_ITEMS = 10000
+const MAX_BOARD_SIZE = 30_000_000
+const VALUE_SIZE = 100
 
-function boardSize(board: Board) {
-    return Object.keys(board.items).length + board.connections.length
+// Items are never modified in place, so each has to be measured only once
+const itemSizes = new WeakMap<Item | Connection, number>()
+
+function assertNotFull(board: Board, previous?: Board) {
+    const measure = (board: Board) => {
+        const items = [...Object.values(board.items), ...board.connections]
+        let size = 0
+        for (const item of items) {
+            const itemSize = itemSizes.get(item) ?? toStoredJson(item).size
+            itemSizes.set(item, itemSize)
+            size += itemSize
+        }
+        return { count: items.length, size }
+    }
+    const { count, size } = measure(board)
+    if (count <= MAX_BOARD_ITEMS && size <= MAX_BOARD_SIZE) return
+    // Making a board that is already too large smaller is fine
+    const before = previous ? measure(previous) : { count: 0, size: 0 }
+    if (count > Math.max(before.count, MAX_BOARD_ITEMS) || size > Math.max(before.size, MAX_BOARD_SIZE)) {
+        throw Error("Board is full")
+    }
 }
 
 /**
@@ -143,16 +162,24 @@ function toStoredForm(event: BoardHistoryEntry): { event: BoardHistoryEntry; siz
     if (Object.values(event).some((value) => Array.isArray(value) && value.length > MAX_EVENT_SIZE)) {
         throw Error("Event has too many items")
     }
+    const { json, size } = toStoredJson(event)
+    return { event: JSON.parse(json), size }
+}
+
+/** Also returns the size in memory, roughly. Many small values need far more than one text of the same length. */
+function toStoredJson(value: unknown): { json: string; size: number } {
     const assertText = (text: string) => {
         // PostgreSQL rejects these in JSON
         if (text.includes("\0") || /\p{Surrogate}/u.test(text)) throw Error("Event contains invalid text")
     }
-    const json = JSON.stringify(event, (key, value) => {
+    let values = 0
+    const json = JSON.stringify(value, (key, value) => {
+        values++
         assertText(key)
         if (typeof value === "string") assertText(value)
         return value
     })
-    return { event: JSON.parse(json), size: json.length }
+    return { json, size: json.length + values * VALUE_SIZE }
 }
 
 export function updateBoardCrdt(id: Id, crdtUpdate: Uint8Array) {
@@ -166,7 +193,8 @@ export function updateBoardCrdt(id: Id, crdtUpdate: Uint8Array) {
 }
 
 export async function addBoard(board: Board, createToken?: boolean): Promise<ServerSideBoardState> {
-    if (boardSize(board) > MAX_BOARD_SIZE) throw Error("Board is too large")
+    if (toStoredJson({ ...board, items: null, connections: null }).size > MAX_BUNDLE_SIZE) throw Error("Board is full")
+    assertNotFull(board)
     board = await createBoard(board)
     const accessTokens = createToken ? [await createAccessToken(board)] : []
     const boardState = {

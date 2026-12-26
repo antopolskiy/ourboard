@@ -4,7 +4,7 @@ Runs OurBoard and PostgreSQL in containers on one server. The app listens on `12
 
 There are no accounts. Anyone who opens the site can create a board, and anyone with a board's link can edit it. The link contains a random id and there is no list of boards, so share a link only with the people you want on the board.
 
-To keep one board from slowing down or stopping the others, a board holds at most 10,000 items, one change can touch at most 2,000 of them, and an uploaded image can be 25 MB.
+To keep one board from slowing down or stopping the others, a board holds at most 10,000 items or about 30 MB, one change can touch at most 2,000 items, and an uploaded image can be 25 MB.
 
 ## Set up the server once
 

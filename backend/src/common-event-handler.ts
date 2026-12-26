@@ -2,6 +2,7 @@ import * as Y from "yjs"
 import { AppEvent, Board, CrdtEnabled, checkBoardAccess, defaultBoardSize } from "../../common/src/domain"
 import { addBoard, getBoard } from "./board-state"
 import { yWebSocketServer } from "./board-yjs-server"
+import { assertLoadable } from "./crdt-updates"
 import { MessageHandlerResult } from "./connection-handler"
 import { getAuthenticatedUserFromJWT } from "./http-session"
 import {
@@ -98,9 +99,11 @@ export async function handleCommonEvent(socket: WsWrapper, appEvent: AppEvent): 
                 if (template && template.crdt === CrdtEnabled) {
                     const templateDoc = await yWebSocketServer.docs.getYDocAndWaitForFetch(template.id)
                     const newDoc = await yWebSocketServer.docs.getYDocAndWaitForFetch(board.id)
+                    const text = Y.encodeStateAsUpdate(templateDoc)
+                    await assertLoadable(text)
                     // The text is only saved if the board exists, and a board nobody has joined yet stays in memory briefly
                     await addBoard(board)
-                    Y.applyUpdate(newDoc, Y.encodeStateAsUpdate(templateDoc))
+                    Y.applyUpdate(newDoc, text)
                 } else {
                     await addBoard(board)
                 }
