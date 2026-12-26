@@ -4,6 +4,8 @@ Runs OurBoard and PostgreSQL in containers on one server. The app listens on `12
 
 There are no accounts. Anyone who opens the site can create a board, and anyone with a board's link can edit it. The link contains a random id and there is no list of boards, so share a link only with the people you want on the board.
 
+To keep one board from slowing down or stopping the others, a board holds at most 10,000 items, one change can touch at most 2,000 of them, and an uploaded image can be 25 MB.
+
 ## Set up the server once
 
 The database and the uploaded images each live on their own 5 GB filesystem. Heavy use can't fill the rest of the disk, and uploads can't stop the database from saving boards. Copy the two `.mount` files to `/etc/systemd/system/`, then run as root:

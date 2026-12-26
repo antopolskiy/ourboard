@@ -1,6 +1,6 @@
 import { Browser, Page, expect, test } from "@playwright/test"
 import { sleep } from "../../../common/src/sleep"
-import { BoardPage, navigateToNewBoard, semiUniqueId } from "../pages/BoardPage"
+import { BoardPage, navigateToBoard, navigateToNewBoard, semiUniqueId } from "../pages/BoardPage"
 
 test.describe("Basic board functionality", () => {
     test("Create note by dragging from palette", async ({ page, browser }) => {
@@ -314,6 +314,20 @@ test.describe("Basic board functionality", () => {
             await newBoard.setNickname("User 2")
             await expect(newBoard.getArea("Semigroups")).toBeVisible()
         })
+    })
+    testWithBothBoardTypes("Clone the board and leave", async ({ board, page, browser }) => {
+        await board.createArea(500, 200, "Semigroups")
+        await sleep(1000)
+        await board.cloneBoard()
+        await board.assertBoardName("Clone the board and leave copy")
+        await expect(board.getArea("Semigroups")).toBeVisible()
+        const boardId = board.getBoardId()
+        await page.goto("about:blank")
+        await sleep(3000) // The server saves the board and drops it from memory
+
+        const laterPage = await (await browser.newContext()).newPage()
+        const laterBoard = await navigateToBoard(laterPage, browser, boardId)
+        await expect(laterBoard.getArea("Semigroups")).toBeVisible()
     })
 })
 

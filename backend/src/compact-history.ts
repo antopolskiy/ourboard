@@ -4,12 +4,14 @@ import {
     BoardHistoryBundleMeta,
     getBoardHistoryBundleMetas,
     getBoardHistoryBundlesWithLastSerialsBetween,
+    getBoardHistorySize,
+    MAX_BUNDLE_SIZE,
     storeEventHistoryBundle,
     verifyContinuity,
     verifyContinuityFromMetas,
     verifyEventArrayContinuity,
 } from "./board-store"
-import * as Y from "yjs"
+import { mergeCrdtUpdates } from "./crdt-updates"
 import { inTransaction } from "./db"
 
 function chunkBy<T>(arr: T[], shouldSplit: (a: T, b: T) => boolean) {
@@ -52,6 +54,12 @@ export async function quickCompactBoardHistory(id: Id): Promise<number> {
                         `Compacting ${bs.length} bundles into one for board ${id}, containing serials ${firstBundle.first_serial}...${lastBundle.last_serial}`,
                     )
                     const lastSerial = lastBundle.last_serial
+                    if (
+                        (await getBoardHistorySize(client, id, firstBundle.last_serial, lastSerial)) > MAX_BUNDLE_SIZE
+                    ) {
+                        console.log("Too large, leaving them as they are")
+                        continue
+                    }
                     const bundlesWithData = await getBoardHistoryBundlesWithLastSerialsBetween(
                         client,
                         id,
@@ -61,7 +69,7 @@ export async function quickCompactBoardHistory(id: Id): Promise<number> {
                     const eventArrays = bundlesWithData.map((b) => b.events.events)
                     const events: BoardHistoryEntry[] = eventArrays.flat()
                     const crdtUpdates = bundlesWithData.flatMap((d) => (d.crdt_update ? [d.crdt_update] : []))
-                    const combinedCrdtUpdate = crdtUpdates.length ? Y.mergeUpdates(crdtUpdates) : null
+                    const combinedCrdtUpdate = await mergeCrdtUpdates(crdtUpdates)
                     const initSerial = firstBundle.first_serial
                         ? firstBundle.first_serial - 1
                         : firstBundle.last_serial - 1

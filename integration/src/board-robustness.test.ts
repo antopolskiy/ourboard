@@ -10,7 +10,13 @@ import {
     updateBoards,
 } from "../../backend/src/board-state"
 import { assertNotNull } from "../../common/src/assertNotNull"
-import { createBoard, fetchBoard, storeEventHistoryBundle } from "../../backend/src/board-store"
+import {
+    createBoard,
+    fetchBoard,
+    getBoardHistoryCrdtUpdates,
+    storeEventHistoryBundle,
+} from "../../backend/src/board-store"
+import { quickCompactBoardHistory } from "../../backend/src/compact-history"
 import { closeConnectionPool, initDB, inTransaction, withDBClient } from "../../backend/src/db"
 import {
     BoardHistoryEntry,
@@ -49,7 +55,6 @@ describe("board robustness", () => {
         expect(loaded.map((state) => state?.board.name)).toEqual(boards.map((board) => board.name))
     })
 
-    // Rows come in batches of 100, and the database driver is sensitive to which batch the error interrupts
     it.each([50, 150, 300])("rebuilds a board with a gap in its history of %i rows", async (rows) => {
         const board = newBoard("gap")
         await createBoard(board)
@@ -175,6 +180,58 @@ describe("board robustness", () => {
 
         const items = Object.fromEntries(notes(10001).map((note) => [note.id, note]))
         await expect(addBoard({ ...newBoard("too large"), items })).rejects.toThrow("too large")
+    })
+
+    it("limits how much one board can add to its history at once", async () => {
+        const state = await addBoard(newBoard("busy"))
+        const { id } = state.board
+        const text = "x".repeat(3_000_000)
+        for (const _i of _.range(3)) update(state, addItem(id, newNote(text)))
+        expect(() => update(state, addItem(id, newNote(text)))).toThrow("Too many changes")
+        await vi.waitFor(() => expect(state.unsavedSize).toBe(0), 5000)
+        update(state, addItem(id, newNote(text)))
+        expect(state.board.serial).toBe(4)
+    }, 10000)
+
+    it("leaves large history as it is when compacting", async () => {
+        const board = newBoard("large history")
+        await createBoard(board)
+        const text = "x".repeat(3_000_000)
+        const savedAt = new Date()
+        for (const serial of [1, 2, 3, 4]) {
+            const event = { ...entry(addItem(board.id, newNote(text))), serial }
+            await inTransaction((c) => storeEventHistoryBundle(board.id, [event], serial, null, c, savedAt))
+        }
+        expect(await quickCompactBoardHistory(board.id)).toBe(0)
+        expect(Object.keys((await fetchBoard(board.id))?.board.items ?? {})).toHaveLength(4)
+    }, 10000)
+
+    it("keeps a continuous history for a board created with items", async () => {
+        const note = newNote("from a template")
+        const state = await addBoard({ ...newBoard("copy"), items: { [note.id]: note } })
+        const { id } = state.board
+        update(state, addItem(id, newNote("added")))
+        await saved()
+        const logged = vi.spyOn(console, "error")
+        expect((await fetchBoard(id))?.board).toMatchObject({ serial: 2, items: state.board.items })
+        expect(logged).not.toHaveBeenCalled()
+        logged.mockRestore()
+        const { rows } = await withDBClient((c) =>
+            c.query("SELECT first_serial, last_serial FROM board_event WHERE board_id=$1", [id]),
+        )
+        expect(rows).toEqual([{ first_serial: 1, last_serial: 2 }])
+    }, 10000)
+
+    it("refuses to load more collaborative text than the server can handle", async () => {
+        const board = newBoard("text")
+        await createBoard(board)
+        const store = (size: number) =>
+            inTransaction((c) => storeEventHistoryBundle(board.id, [], 0, new Uint8Array(size), c))
+        const load = () => withDBClient((client) => getBoardHistoryCrdtUpdates(client, board.id))
+        for (const size of [4_000_000, 6_000_000]) await store(size)
+        expect(await load()).toHaveLength(2)
+        await store(1)
+        await expect(load()).rejects.toThrow("Too much collaborative text")
     })
 
     it("refuses events that can't be saved and still saves later ones", async () => {

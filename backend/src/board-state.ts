@@ -1,7 +1,7 @@
 import { boardReducer } from "../../common/src/board-reducer"
 import { Board, BoardCursorPositions, BoardHistoryEntry, Id } from "../../common/src/domain"
 import { sleep } from "../../common/src/sleep"
-import { createAccessToken, createBoard, fetchBoard, storeEventHistoryBundle } from "./board-store"
+import { createAccessToken, createBoard, fetchBoard, MAX_BUNDLE_SIZE, storeEventHistoryBundle } from "./board-store"
 import { quickCompactBoardHistory } from "./compact-history"
 import { Locks } from "./locker"
 import { UserSession, broadcastItemLocks, getBoardSessionCount, getSessionCount } from "./websocket-sessions"
@@ -13,6 +13,7 @@ export type ServerSideBoardState = {
     ready: true
     board: Board
     recentEvents: BoardHistoryEntry[]
+    unsavedSize: number
     recentCrdtUpdate: Uint8Array | null
     currentlyStoring: {
         events: BoardHistoryEntry[]
@@ -47,6 +48,7 @@ export async function getBoard(id: Id): Promise<ServerSideBoardState | null> {
                 board,
                 accessTokens,
                 recentEvents: [],
+                unsavedSize: 0,
                 recentCrdtUpdate: null,
                 currentlyStoring: null,
                 locks: Locks((changedLocks) => broadcastItemLocks(id, changedLocks)),
@@ -95,7 +97,11 @@ export function updateBoards(boardState: ServerSideBoardState, appEvent: BoardHi
     if (appEvent.serial !== undefined) {
         throw Error("Event already has serial")
     }
-    const eventWithSerial = { ...toStoredForm(appEvent), serial }
+    const { event, size } = toStoredForm(appEvent)
+    const eventWithSerial = { ...event, serial }
+    if (boardState.unsavedSize + size > MAX_BUNDLE_SIZE) {
+        throw Error("Too many changes at once")
+    }
 
     // Not in place: if the event is rejected halfway, the board must stay as it was
     const started = performance.now()
@@ -109,6 +115,7 @@ export function updateBoards(boardState: ServerSideBoardState, appEvent: BoardHi
 
     boardState.board = updatedBoard
     boardState.recentEvents.push(eventWithSerial)
+    boardState.unsavedSize += size
     return serial
 }
 
@@ -126,7 +133,7 @@ function boardSize(board: Board) {
  * Returns the event as it will be when loaded back from the database, or throws if it can't be saved. Applying anything
  * else could leave a board that stops saving, or that can't be loaded again.
  */
-function toStoredForm(event: BoardHistoryEntry): BoardHistoryEntry {
+function toStoredForm(event: BoardHistoryEntry): { event: BoardHistoryEntry; size: number } {
     if (event.action === "item.bootstrap" || event.firstSerial !== undefined) {
         throw Error("Event is not allowed from clients")
     }
@@ -145,7 +152,7 @@ function toStoredForm(event: BoardHistoryEntry): BoardHistoryEntry {
         if (typeof value === "string") assertText(value)
         return value
     })
-    return JSON.parse(json)
+    return { event: JSON.parse(json), size: json.length }
 }
 
 export function updateBoardCrdt(id: Id, crdtUpdate: Uint8Array) {
@@ -167,6 +174,7 @@ export async function addBoard(board: Board, createToken?: boolean): Promise<Ser
         board,
         serial: 0,
         recentEvents: [],
+        unsavedSize: 0,
         recentCrdtUpdate: null,
         currentlyStoring: null,
         locks: Locks((changedLocks) => broadcastItemLocks(board.id, changedLocks)),
@@ -203,6 +211,7 @@ async function saveBoardChanges(state: ServerSideBoardState) {
             throw Error("Invariant failed: storingEvents not empty")
         }
         const events = state.recentEvents.splice(0)
+        const size = state.unsavedSize
         const crdtUpdate = state.recentCrdtUpdate
         state.currentlyStoring = {
             events,
@@ -219,6 +228,7 @@ async function saveBoardChanges(state: ServerSideBoardState) {
             await inTransaction((client) =>
                 storeEventHistoryBundle(state.board.id, events, lastSerial, crdtUpdate, client),
             )
+            state.unsavedSize -= size
         } catch (e) {
             // Push event back to the head of save list for retrying later
             state.recentEvents = [...state.currentlyStoring.events, ...state.recentEvents]

@@ -135,24 +135,30 @@ export async function fetchBoard(id: Id): Promise<BoardAndAccessTokens | null> {
     })
 }
 
-/** Returns the board with its items as they were saved, see saveBoardSnapshot */
+// The server has to be able to load everything it has stored. Otherwise, opening a board could end the process, over and
+// over as visitors reconnect. These keep the memory and time needed far below the limits.
+export const MAX_BUNDLE_SIZE = 10_000_000
+const MAX_CRDT_SIZE = 10_000_000
+
+/** Returns the board with its serial and items as they were saved, see saveBoardSnapshot */
 export async function createBoard(board: Board): Promise<Board> {
     return await inTransaction(async (client) => {
         const result = await client.query("SELECT id FROM board WHERE id=$1", [board.id])
         if (result.rows.length > 0) throw Error("Board already exists: " + board.id)
+        const event = isBoardEmpty(board) ? null : mkBootStrapEvent(board.id, board)
+        const serial = event ? event.serial : 0
         const { rows } = await client.query(
             `INSERT INTO board(id, name, content) VALUES ($1, $2, $3) RETURNING content -> 'items' AS items`,
-            [board.id, board.name, mkSnapshot(board, 0)],
+            [board.id, board.name, mkSnapshot(board, serial)],
         )
 
         await updateAccessPolicy(board.id, board.accessPolicy, client)
 
-        if (!isBoardEmpty(board)) {
+        if (event) {
             console.log(`Creating non-empty board ${board.id} -> bootstrapping history`)
-            const event = mkBootStrapEvent(board.id, board)
-            await storeEventHistoryBundle(board.id, [event], event.serial, null, client)
+            await storeEventHistoryBundle(board.id, [event], serial, null, client)
         }
-        return { ...board, items: rows[0].items }
+        return { ...board, serial, items: rows[0].items }
     })
 }
 
@@ -218,7 +224,8 @@ async function streamingBoardEventsQuery(
     await client.query(`DECLARE board_events CURSOR FOR ${text}`, values)
     try {
         while (true) {
-            const { rows } = await client.query("FETCH 100 FROM board_events")
+            // One at a time, because each can be as large as MAX_BUNDLE_SIZE
+            const { rows } = await client.query("FETCH 1 FROM board_events")
             if (rows.length === 0) return
             for (const row of rows) {
                 const chunk = row.events?.events as BoardHistoryEntry[] | undefined
@@ -424,6 +431,19 @@ export type BoardHistoryBundle = {
     crdt_update: Uint8Array | null
 }
 
+/** The size of what getBoardHistoryBundlesWithLastSerialsBetween would return */
+export async function getBoardHistorySize(client: PoolClient, id: Id, lsMin: Serial, lsMax: Serial): Promise<number> {
+    const { rows } = await client.query(
+        `
+        SELECT coalesce(sum(octet_length(events::text) + coalesce(octet_length(crdt_update), 0)), 0)::float AS size
+        FROM board_event
+        WHERE board_id=$1 AND last_serial >= $2 AND last_serial <= $3
+        `,
+        [id, lsMin, lsMax],
+    )
+    return rows[0].size
+}
+
 export async function getBoardHistoryBundlesWithLastSerialsBetween(
     client: PoolClient,
     id: Id,
@@ -444,6 +464,13 @@ export async function getBoardHistoryBundlesWithLastSerialsBetween(
 }
 
 export async function getBoardHistoryCrdtUpdates(client: PoolClient, id: Id): Promise<Uint8Array[]> {
+    const { rows } = await client.query(
+        "SELECT coalesce(sum(octet_length(crdt_update)), 0)::float AS size FROM board_event WHERE board_id=$1",
+        [id],
+    )
+    if (rows[0].size > MAX_CRDT_SIZE) {
+        throw Error(`Too much collaborative text on board ${id}`)
+    }
     return (
         await client.query(
             `

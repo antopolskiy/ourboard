@@ -1,7 +1,6 @@
 import * as Y from "yjs"
 import { AppEvent, Board, CrdtEnabled, checkBoardAccess, defaultBoardSize } from "../../common/src/domain"
-import { addBoard } from "./board-state"
-import { fetchBoard } from "./board-store"
+import { addBoard, getBoard } from "./board-state"
 import { yWebSocketServer } from "./board-yjs-server"
 import { MessageHandlerResult } from "./connection-handler"
 import { getAuthenticatedUserFromJWT } from "./http-session"
@@ -83,7 +82,7 @@ export async function handleCommonEvent(socket: WsWrapper, appEvent: AppEvent): 
                 if ("templateId" in payload && payload.templateId) {
                     const aliased = process.env[`BOARD_ALIAS_${payload.templateId}`]
                     const templateId = aliased || payload.templateId
-                    const found = await fetchBoard(templateId)
+                    const found = await getBoard(templateId)
                     if (found) {
                         const accessLevel = checkBoardAccess(found.board.accessPolicy, session.userInfo)
                         if (accessLevel === "none") {
@@ -99,9 +98,12 @@ export async function handleCommonEvent(socket: WsWrapper, appEvent: AppEvent): 
                 if (template && template.crdt === CrdtEnabled) {
                     const templateDoc = await yWebSocketServer.docs.getYDocAndWaitForFetch(template.id)
                     const newDoc = await yWebSocketServer.docs.getYDocAndWaitForFetch(board.id)
+                    // The text is only saved if the board exists, and a board nobody has joined yet stays in memory briefly
+                    await addBoard(board)
                     Y.applyUpdate(newDoc, Y.encodeStateAsUpdate(templateDoc))
+                } else {
+                    await addBoard(board)
                 }
-                await addBoard(board)
                 socket.send(toBuffer({ action: "board.add.ack", boardId: board.id }))
             }
             return true
