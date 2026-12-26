@@ -22,7 +22,8 @@
   },
   "resolutions": {
     "harmaja@^0.24": "patch:harmaja%40%5E0.24#~/.yarn/patches/harmaja-npm-0.24.0-ff8343d46e5e23da4dffd11b5cef50a3.patch",
-    "jwa@^2.0.0": "^2.0.1"
+    "jwa@^2.0.0": "^2.0.1",
+    "ws@^5.2.0": "^5.2.4"
   },
   "private": true,
   "packageManager": "yarn@6.0.0-rc.23",
@@ -42,7 +43,7 @@
     "dev:db": "docker compose up db||true",
     "dev:keycloak": "docker compose up keycloak||true",
     "dev:frontend": "yarn --cwd frontend dev",
-    "dev:backend": "PORT=1338 yarn --cwd backend dev",
+    "dev:backend": "PORT=1338 ENABLE_TEST_LOGIN=true yarn --cwd backend dev",
     "start": "yarn start:backend",
     "start:backend": "yarn --cwd backend start",
     "benchmark": "tsx benchmark/benchmark.ts",

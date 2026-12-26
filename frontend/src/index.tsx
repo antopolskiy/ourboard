@@ -87,4 +87,9 @@ const App = () => {
 
 const root = document.getElementById("root")
 if (!root) throw Error("Missing #root element")
-H.mount(<App />, root)
+
+// The initial position on a board is calculated from the layout, so the stylesheets must be in place. Safari may run this
+// script before they have loaded.
+const start = () => H.mount(<App />, root)
+if (document.readyState === "complete") start()
+else window.addEventListener("load", start, { once: true })

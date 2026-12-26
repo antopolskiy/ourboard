@@ -3,9 +3,10 @@ dotenv.config()
 
 import { exampleBoard } from "../../common/src/domain"
 import { awaitSavingChanges } from "./board-state"
-import { createBoard, fetchBoard } from "./board-store"
+import { createBoard, getBoardInfo } from "./board-store"
 import { initDB } from "./db"
 import { startExpressServer } from "./express-server"
+import { startWatchdog } from "./watchdog"
 import { terminateSessions } from "./websocket-sessions"
 
 let stopServer: (() => void) | null = null
@@ -38,9 +39,11 @@ const UWEBSOCKETS_PORT = BIND_UWEBSOCKETS_TO_PORT
       ? parseInt(process.env.UWEBSOCKETS_PORT, 10)
       : null
 
+startWatchdog()
+
 initDB()
     .then(async () => {
-        if (!(await fetchBoard("default"))) {
+        if (!(await getBoardInfo("default"))) {
             await createBoard(exampleBoard)
         }
     })
@@ -55,5 +58,7 @@ initDB()
         }
     })
     .catch((e) => {
-        console.error(e)
+        // Without exiting, background timers would keep a server running that never starts listening
+        console.error("Startup failed", e)
+        process.exit(1)
     })

@@ -113,6 +113,11 @@ export const handleBoardEvent =
             if (isPersistableBoardItemEvent(appEvent)) {
                 if (!session.isOnBoard(appEvent.boardId)) {
                     console.warn("Trying to send event to board without valid session")
+                } else if (
+                    appEvent.action === "board.setAccessPolicy" &&
+                    session.boardSession.accessLevel !== "admin"
+                ) {
+                    console.warn("Trying to change access policy without admin access")
                 } else {
                     let historyEntry: BoardHistoryEntry = {
                         ...appEvent,
@@ -128,10 +133,6 @@ export const handleBoardEvent =
                             await renameBoardConvenienceColumnOnly(appEvent.boardId, appEvent.name)
                         }
                         if (appEvent.action === "board.setAccessPolicy") {
-                            if (session.boardSession.accessLevel !== "admin") {
-                                console.warn("Trying to change access policy without admin access")
-                                return true
-                            }
                             await updateBoardAccessPolicy(appEvent.boardId, appEvent.accessPolicy)
                         }
                         return { boardId, serial }

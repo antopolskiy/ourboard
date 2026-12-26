@@ -36,7 +36,6 @@
     "newtype-ts": "^0.3.4",
     "node-pg-migrate": "^6.0.0",
     "pg": "^8.3.3",
-    "pg-query-stream": "^4.2.1",
     "tcp-port-used": "^1.0.2",
     "tsx": "catalog:",
     "typera-express": "^2.3.0",

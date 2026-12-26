@@ -8,7 +8,8 @@ export default class ClickableLink extends Link {
         node.addEventListener("click", (e) => {
             e.stopPropagation()
             e.preventDefault()
-            window.open(href, "_blank")
+            // Quill has sanitized the attribute, unlike the original value, which may be a javascript: URL
+            window.open(node.href, "_blank", "noopener")
         })
         return node
     }

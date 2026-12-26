@@ -12,7 +12,8 @@
     },
     "dependencyOverrides": {
       "harmaja@^0.24": "patch:harmaja%40%5E0.24#~/.yarn/patches/harmaja-npm-0.24.0-ff8343d46e5e23da4dffd11b5cef50a3.patch",
-      "jwa@^2.0.0": "^2.0.1"
+      "jwa@^2.0.0": "^2.0.1",
+      "ws@^5.2.0": "^5.2.4"
     }
   },
   "entries": {
@@ -7124,16 +7125,6 @@
         "version": "2.4.0"
       }
     },
-    "pg-cursor@npm:^2.7.1": {
-      "checksum": "b01d9fe7d01f58a9dd7374b5e633f36c543405649cc3f05cf42dbbb95f0a531a9e017ae0281d465cb92867a5ff26af368aa151f83f7fa747b651fce991c17c9a",
-      "resolution": {
-        "resolution": "pg-cursor@npm:2.7.1",
-        "version": "2.7.1",
-        "peerDependencies": {
-          "pg": "^8"
-        }
-      }
-    },
     "pg-int8@npm:1.0.1": {
       "checksum": "760127e1d971addf7ec2b08514c33aa8073354a16697ac6523908e4cf4bdec8c0e46c9097825ba1ff4741eb1101e71df352cb1214d57442edaeb895cee005969",
       "resolution": {
@@ -7163,16 +7154,6 @@
       "resolution": {
         "resolution": "pg-protocol@npm:1.4.0",
         "version": "1.4.0"
-      }
-    },
-    "pg-query-stream@npm:^4.2.1": {
-      "checksum": "2e50ad0747a68fef2b031dc5841901c9885313d5898ecc72ea1192736016f6dea722327d1f4d8ff580f0ad41bcc7e5133c1008065705df44a5747cec4abb6e21",
-      "resolution": {
-        "resolution": "pg-query-stream@npm:4.2.1",
-        "version": "4.2.1",
-        "dependencies": {
-          "pg-cursor": "^2.7.1"
-        }
       }
     },
     "pg-types@npm:^2.1.0, pg-types@npm:^2.2.0": {
@@ -7995,7 +7976,6 @@
           "node-pg-migrate": "^6.0.0",
           "npm-run-all": "^4.1.5",
           "pg": "^8.3.3",
-          "pg-query-stream": "^4.2.1",
           "tcp-port-used": "^1.0.2",
           "tsc-watch": "^7.2.1",
           "tsx": "catalog:",
@@ -9778,11 +9758,11 @@
         }
       }
     },
-    "ws@npm:^5.2.0": {
-      "checksum": "f3ab30896d58ba2dd19608ffbab09012e2c68df66613293ed5984db9bba10f3b511259decf35d104b8012a9d29303e2dc70f5a23011acc333da532b4c924ad85",
+    "ws@npm:^5.2.4": {
+      "checksum": "c2089016e56357eddba5156d35e14ad6ef83c920326c3e3f3e394a429bebad1cd7a9555ded59bf57c18be29612339be579591ab95440f737f175f8114ec40d7c",
       "resolution": {
-        "resolution": "ws@npm:5.2.2",
-        "version": "5.2.2",
+        "resolution": "ws@npm:5.2.10",
+        "version": "5.2.10",
         "dependencies": {
           "async-limiter": "~1.0.0"
         }

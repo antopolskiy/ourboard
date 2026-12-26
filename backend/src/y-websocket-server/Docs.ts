@@ -40,13 +40,16 @@ export class Docs {
             const doc = new WSSharedDoc(this, docname)
             console.log(`Loading document ${doc.name} into memory`)
             doc.gc = this.gc
-            if (this.persistence !== null) {
-                void this.persistence.bindState(docname, doc)
-            }
             const fetchPromise =
                 this.persistence !== null ? this.persistence.bindState(docname, doc) : Promise.resolve()
             state = { doc, fetchPromise }
             this.docs.set(docname, state)
+            fetchPromise.catch((e) => {
+                // Edits to a document that failed to load would not be saved, so make its clients reconnect
+                console.error(`Loading document ${docname} failed`, e)
+                this.docs.delete(docname)
+                doc.closeAllConnections()
+            })
         }
         return state
     }

@@ -34,10 +34,13 @@ const sanitizeConfig = {
 }
 
 export function isURL(str: string) {
-    var urlRegex =
-        "^(?!mailto:)(?:(?:http|https|ftp)://)(?:\\S+(?::\\S*)?@)?(?:(?:(?:[1-9]\\d?|1\\d\\d|2[01]\\d|22[0-3])(?:\\.(?:1?\\d{1,2}|2[0-4]\\d|25[0-5])){2}(?:\\.(?:[0-9]\\d?|1\\d\\d|2[0-4]\\d|25[0-4]))|(?:(?:[a-z\\u00a1-\\uffff0-9]+-?)*[a-z\\u00a1-\\uffff0-9]+)(?:\\.(?:[a-z\\u00a1-\\uffff0-9]+-?)*[a-z\\u00a1-\\uffff0-9]+)*(?:\\.(?:[a-z\\u00a1-\\uffff]{2,})))|localhost)(?::\\d{2,5})?(?:(/|\\?|#)[^\\s]*)?$"
-    var url = new RegExp(urlRegex, "i")
-    return str.length < 2083 && url.test(str)
+    if (str.length >= 2083 || !/^(https?|ftp):\/\/\S+$/i.test(str)) return false
+    try {
+        const { hostname } = new URL(str)
+        return hostname === "localhost" || hostname.includes(".")
+    } catch {
+        return false
+    }
 }
 
 const MAX_LINK_LENGTH = 30
@@ -81,7 +84,10 @@ export function sanitizeHTML(html: string, shouldLinkify?: boolean) {
 
 const helperElem = document.createElement("span")
 
+// Contents of a template are inert. In a normal element, even a detached one, <img onerror> in the HTML would run.
+const inertElem = document.createElement("template")
+
 export function toPlainText(html: string) {
-    helperElem.innerHTML = html.replaceAll("<br>", "\n")
-    return helperElem.textContent || ""
+    inertElem.innerHTML = html.replaceAll("<br>", "\n")
+    return inertElem.content.textContent || ""
 }

@@ -20,14 +20,14 @@ export function mkBootStrapEvent(boardId: Id, snapshot: Board, serial: Serial = 
 
 export function migrateBoard(origBoard: Board) {
     const board = { ...origBoard }
-    const items: Item[] = []
+    const items = new Map<Id, Item>()
     const width = Math.max(board.width || 0, defaultBoardSize.width)
     const height = Math.max(board.height || 0, defaultBoardSize.height)
     for (const item of Object.values(board.items)) {
-        if (items.find((i) => i.id === item.id)) {
+        if (items.has(item.id)) {
             console.warn("Duplicate item", item, "found on table", board.name)
         } else {
-            items.push(migrateItem(item, items, board.items))
+            items.set(item.id, migrateItem(item, items, board.items))
         }
     }
     if (board.accessPolicy) {
@@ -53,7 +53,7 @@ export function migrateBoard(origBoard: Board) {
         })
         .map(migrateConnection)
 
-    return { ...board, connections, width, height, items: arrayToRecordById(items) }
+    return { ...board, connections, width, height, items: arrayToRecordById([...items.values()]) }
 }
 
 function migrateConnection(c: Connection): Connection {
@@ -66,7 +66,7 @@ function migrateConnection(c: Connection): Connection {
     return c
 }
 
-function migrateItem(item: Item, migratedItems: Item[], boardItems: Record<string, Item>): Item {
+function migrateItem(item: Item, migratedItems: Map<Id, Item>, boardItems: Record<string, Item>): Item {
     const { width, height, z, type, locked, ...rest } = item
 
     // Force type, width and height for all items
@@ -86,11 +86,11 @@ function migrateItem(item: Item, migratedItems: Item[], boardItems: Record<strin
         // Force container to have text
         container.text = container.text || ""
         // If container had items property, migrate each corresponding item to have containerId of that container instead
-        if (container.items) {
+        if (isArray(container.items)) {
             const ids = container.items
             delete container.items
             ids.forEach((i) => {
-                const containedItem = migratedItems.find((mi) => mi.id === i) || boardItems[i]
+                const containedItem = migratedItems.get(i) || boardItems[i]
                 if (containedItem) containedItem.containerId = container.id
             })
         }

@@ -60,5 +60,7 @@ const parentChain =
 
 function csv(board: Board, rows: string[][]) {
     const result = createArrayCsvStringifier({}).stringifyRecords(rows)
-    return ok(result, { "content-type": "text/csv", "content-disposition": `attachment; filename=${board.name}.csv` })
+    // Headers can't carry most non-ASCII characters as they are
+    const filename = encodeURIComponent(`${board.name}.csv`)
+    return ok(result, { "content-type": "text/csv", "content-disposition": `attachment; filename*=UTF-8''${filename}` })
 }

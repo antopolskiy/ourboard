@@ -1,4 +1,3 @@
-import { merge } from "lodash"
 import { boardReducer } from "../../common/src/board-reducer"
 import { Board, BoardCursorPositions, BoardHistoryEntry, Id } from "../../common/src/domain"
 import { sleep } from "../../common/src/sleep"
@@ -96,13 +95,57 @@ export function updateBoards(boardState: ServerSideBoardState, appEvent: BoardHi
     if (appEvent.serial !== undefined) {
         throw Error("Event already has serial")
     }
-    const eventWithSerial = { ...appEvent, serial }
+    const eventWithSerial = { ...toStoredForm(appEvent), serial }
 
-    const updatedBoard = boardReducer(boardState.board, eventWithSerial, { inplace: true, strictOnSerials: true })[0]
+    // Not in place: if the event is rejected halfway, the board must stay as it was
+    const started = performance.now()
+    const updatedBoard = boardReducer(boardState.board, eventWithSerial, { strictOnSerials: true })[0]
+    if (performance.now() - started > MAX_EVENT_MS) {
+        throw Error("Event is too slow to apply")
+    }
+    if (boardSize(updatedBoard) > Math.max(boardSize(boardState.board), MAX_BOARD_SIZE)) {
+        throw Error("Board is full")
+    }
 
     boardState.board = updatedBoard
     boardState.recentEvents.push(eventWithSerial)
     return serial
+}
+
+// The time to apply an event can grow with items in event * items on board, and all other boards wait meanwhile. An
+// accepted event is applied again on each load of the board, until the next snapshot.
+const MAX_EVENT_SIZE = 2000
+const MAX_EVENT_MS = 1000
+const MAX_BOARD_SIZE = 10000
+
+function boardSize(board: Board) {
+    return Object.keys(board.items).length + board.connections.length
+}
+
+/**
+ * Returns the event as it will be when loaded back from the database, or throws if it can't be saved. Applying anything
+ * else could leave a board that stops saving, or that can't be loaded again.
+ */
+function toStoredForm(event: BoardHistoryEntry): BoardHistoryEntry {
+    if (event.action === "item.bootstrap" || event.firstSerial !== undefined) {
+        throw Error("Event is not allowed from clients")
+    }
+    if (event.action === "board.rename" && typeof event.name !== "string") {
+        throw Error("Board name must be text")
+    }
+    if (Object.values(event).some((value) => Array.isArray(value) && value.length > MAX_EVENT_SIZE)) {
+        throw Error("Event has too many items")
+    }
+    const assertText = (text: string) => {
+        // PostgreSQL rejects these in JSON
+        if (text.includes("\0") || /\p{Surrogate}/u.test(text)) throw Error("Event contains invalid text")
+    }
+    const json = JSON.stringify(event, (key, value) => {
+        assertText(key)
+        if (typeof value === "string") assertText(value)
+        return value
+    })
+    return JSON.parse(json)
 }
 
 export function updateBoardCrdt(id: Id, crdtUpdate: Uint8Array) {
@@ -116,7 +159,8 @@ export function updateBoardCrdt(id: Id, crdtUpdate: Uint8Array) {
 }
 
 export async function addBoard(board: Board, createToken?: boolean): Promise<ServerSideBoardState> {
-    await createBoard(board)
+    if (boardSize(board) > MAX_BOARD_SIZE) throw Error("Board is too large")
+    board = await createBoard(board)
     const accessTokens = createToken ? [await createAccessToken(board)] : []
     const boardState = {
         ready: true as const,
@@ -178,7 +222,7 @@ async function saveBoardChanges(state: ServerSideBoardState) {
         } catch (e) {
             // Push event back to the head of save list for retrying later
             state.recentEvents = [...state.currentlyStoring.events, ...state.recentEvents]
-            state.recentCrdtUpdate = merge(state.currentlyStoring.crdtUpdate, state.recentCrdtUpdate)
+            state.recentCrdtUpdate = combineCrdtUpdates(state.currentlyStoring.crdtUpdate, state.recentCrdtUpdate)
             console.error("Board save failed for board", state.board.id, e)
         }
         state.currentlyStoring = null

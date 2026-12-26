@@ -37,7 +37,7 @@ export async function checkBoardAPIAccess<T>(
                 return badRequest("API_TOKEN header is missing")
             }
             if (!board.accessTokens.some((t) => t === apiToken)) {
-                console.log(`API_TOKEN ${apiToken} not on list ${board.accessTokens}`)
+                console.log(`Invalid API_TOKEN for board ${boardId}`)
                 return badRequest("Invalid API_TOKEN")
             }
         }

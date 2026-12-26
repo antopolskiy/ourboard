@@ -1,5 +1,4 @@
 import { PoolClient } from "pg"
-import QueryStream from "pg-query-stream"
 import * as uuid from "uuid"
 import { boardReducer } from "../../common/src/board-reducer"
 import { Board, BoardAccessPolicy, BoardHistoryEntry, Id, isBoardEmpty, Serial } from "../../common/src/domain"
@@ -65,25 +64,36 @@ export async function fetchBoard(id: Id): Promise<BoardAndAccessTokens | null> {
 
             let i = 0
             let rebuildingSnapshot = false
-            function updateBoardWithEventChunk(chunk: BoardHistoryEntry[]) {
+            let lastPause = started
+            const applyEvent = (b: Board, e: BoardHistoryEntry): Board => {
+                i++
+                if (e.action === "board.setAccessPolicy") {
+                    // Don't process access policy event when fetching board
+                    // Access policy may have been changed in the database after the event
+                    // And the board table status is considered the master
+                    return { ...b, serial: assertNotNull(e.serial) }
+                }
+                // Not in place, like when the event was first applied. The result is not always the same.
+                return boardReducer(b, e, { strictOnSerials: !rebuildingSnapshot })[0]
+            }
+            async function updateBoardWithEventChunk(chunk: BoardHistoryEntry[]) {
                 if (chunk.length === 0) {
                     return // CRDT-only bundle
                 }
-                board = chunk.reduce((b, e) => {
-                    i++
-                    if (e.action === "board.setAccessPolicy") {
-                        // Don't process access policy event when fetching board
-                        // Access policy may have been changed in the database after the event
-                        // And the board table status is considered the master
-                        return { ...b, serial: assertNotNull(e.serial) }
+                for (const event of chunk) {
+                    board = applyEvent(board, event)
+                    if (Date.now() - lastPause > 100) {
+                        // Let the server handle other boards during a slow load
+                        await new Promise((resolve) => setImmediate(resolve))
+                        lastPause = Date.now()
                     }
-                    return boardReducer(b, e, { inplace: true, strictOnSerials: !rebuildingSnapshot })[0]
-                }, board)
+                }
                 historyEventCount += chunk.length
                 lastSerial = chunk[chunk.length - 1].serial ?? snapshot.serial
             }
 
-            await getBoardHistory(id, snapshot.serial, updateBoardWithEventChunk).catch(async (error) => {
+            // On the same connection. If each load waited for a second one, enough parallel loads would hang the pool.
+            await getBoardHistory(id, snapshot.serial, updateBoardWithEventChunk, client).catch(async (error) => {
                 console.error(error.message)
                 console.error(
                     `Error applying board history for snapshot update for board ${id}. Loop index ${i}. Rebooting snapshot. This may be a lossy operation.`,
@@ -109,11 +119,12 @@ export async function fetchBoard(id: Id): Promise<BoardAndAccessTokens | null> {
                 `Loaded board ${id} at serial ${serial} from snapshot at serial ${snapshot.serial} and ${historyEventCount} events after snapshot. Took ${elapsed}ms`,
             )
 
-            if (historyEventCount > 1000 || rebuildingSnapshot /* time to create a new snapshot*/) {
+            const slow = historyEventCount > 0 && elapsed > 2000
+            if (historyEventCount > 1000 || slow || rebuildingSnapshot /* time to create a new snapshot*/) {
                 console.log(
                     `Saving snapshot for board ${id} at serial ${serial}/${snapshot.serial} with ${historyEventCount} new events`,
                 )
-                await saveBoardSnapshot(mkSnapshot(board, serial), client)
+                board = { ...board, items: await saveBoardSnapshot(mkSnapshot(board, serial), client) }
             }
             const accessTokens = (
                 await client.query("SELECT token FROM board_api_token WHERE board_id=$1", [id])
@@ -124,15 +135,15 @@ export async function fetchBoard(id: Id): Promise<BoardAndAccessTokens | null> {
     })
 }
 
-export async function createBoard(board: Board): Promise<void> {
-    await inTransaction(async (client) => {
+/** Returns the board with its items as they were saved, see saveBoardSnapshot */
+export async function createBoard(board: Board): Promise<Board> {
+    return await inTransaction(async (client) => {
         const result = await client.query("SELECT id FROM board WHERE id=$1", [board.id])
         if (result.rows.length > 0) throw Error("Board already exists: " + board.id)
-        await client.query(`INSERT INTO board(id, name, content) VALUES ($1, $2, $3)`, [
-            board.id,
-            board.name,
-            mkSnapshot(board, 0),
-        ])
+        const { rows } = await client.query(
+            `INSERT INTO board(id, name, content) VALUES ($1, $2, $3) RETURNING content -> 'items' AS items`,
+            [board.id, board.name, mkSnapshot(board, 0)],
+        )
 
         await updateAccessPolicy(board.id, board.accessPolicy, client)
 
@@ -141,6 +152,7 @@ export async function createBoard(board: Board): Promise<void> {
             const event = mkBootStrapEvent(board.id, board)
             await storeEventHistoryBundle(board.id, [event], event.serial, null, client)
         }
+        return { ...board, items: rows[0].items }
     })
 }
 
@@ -192,37 +204,35 @@ export async function createAccessToken(board: Board): Promise<string> {
     return token
 }
 
-type StreamingBoardEventCallback = (chunk: BoardHistoryEntry[]) => void
+type StreamingBoardEventCallback = (chunk: BoardHistoryEntry[]) => void | Promise<void>
 
 // Due to memory concerns we fetch board histories from DB as chunks,
 // which are currently implemented as sort of a poor-man's observable
-function streamingBoardEventsQuery(
+async function streamingBoardEventsQuery(
     text: string,
     values: unknown[],
     client: PoolClient,
     cb: StreamingBoardEventCallback,
 ) {
-    return new Promise((resolve, reject) => {
-        const query = new QueryStream(text, values)
-        const stream = client.query(query)
-        stream.on("error", reject)
-        stream.on("end", resolve)
-        stream.on("data", (row) => {
-            try {
+    // A plain SQL cursor needs a transaction, but unlike a stream it can stop early, or lose the connection, safely
+    await client.query(`DECLARE board_events CURSOR FOR ${text}`, values)
+    try {
+        while (true) {
+            const { rows } = await client.query("FETCH 100 FROM board_events")
+            if (rows.length === 0) return
+            for (const row of rows) {
                 const chunk = row.events?.events as BoardHistoryEntry[] | undefined
 
                 if (!chunk) {
                     throw Error(`Unexpected DB row value ${chunk}`)
                 }
 
-                cb(chunk.map(migrateEvent))
-            } catch (error) {
-                console.error(error)
-                stream.destroy()
-                reject(error)
+                await cb(chunk.map(migrateEvent))
             }
-        })
-    })
+        }
+    } finally {
+        await client.query("CLOSE board_events")
+    }
 }
 
 export function getFullBoardHistory(id: Id, client: PoolClient, cb: StreamingBoardEventCallback) {
@@ -239,8 +249,14 @@ export function getFullBoardHistory(id: Id, client: PoolClient, cb: StreamingBoa
     )
 }
 
-export async function getBoardHistory(id: Id, afterSerial: Serial, cb: StreamingBoardEventCallback): Promise<void> {
-    await withDBClient(async (client) => {
+export async function getBoardHistory(
+    id: Id,
+    afterSerial: Serial,
+    cb: StreamingBoardEventCallback,
+    existingClient?: PoolClient,
+): Promise<void> {
+    const withClient: typeof withDBClient = existingClient ? (f) => f(existingClient) : withDBClient
+    await withClient(async (client) => {
         let firstSerial = -1
         let lastSerial = -1
         let firstValidSerial = -1
@@ -271,8 +287,7 @@ export async function getBoardHistory(id: Id, afterSerial: Serial, cb: Streaming
                 if (firstValidSerial === -1 && typeof validEventsAfter[0].serial === "number") {
                     firstValidSerial = validEventsAfter[0].serial
                 }
-                cb(validEventsAfter)
-                return
+                return cb(validEventsAfter)
             },
         )
 
@@ -340,15 +355,21 @@ function mkSnapshot(board: Board, serial: Serial) {
     return result
 }
 
-export async function saveBoardSnapshot(board: Board, client: PoolClient) {
+/**
+ * Returns the items as they were saved. The database puts them in its own order, which decides where an item in two
+ * overlapping areas belongs. Continuing with any other order could give another result than the next load.
+ */
+export async function saveBoardSnapshot(board: Board, client: PoolClient): Promise<Board["items"]> {
     console.log(`Save board snapshot ${board.id} at serial ${board.serial}`)
-    await client.query(
+    const { rows } = await client.query(
         `
     UPDATE board 
     SET name=$2, content=$3 
-    WHERE id=$1`,
+    WHERE id=$1
+    RETURNING content -> 'items' AS items`,
         [board.id, board.name, board],
     )
+    return rows[0].items
 }
 
 export async function storeEventHistoryBundle(

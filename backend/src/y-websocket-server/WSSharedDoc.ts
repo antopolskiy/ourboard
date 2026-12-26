@@ -97,6 +97,12 @@ export class WSSharedDoc extends Y.Doc {
         conn.close()
     }
 
+    closeAllConnections() {
+        for (const conn of [...this.conns.keys()]) {
+            this.closeConn(conn)
+        }
+    }
+
     addConnection(conn: WebSocket) {
         this.conns.set(conn, new Set())
     }

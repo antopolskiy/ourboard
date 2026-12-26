@@ -14,6 +14,11 @@ const pgConfig = {
         : undefined,
 }
 const connectionPool = new pg.Pool(pgConfig)
+// Without listeners, losing a connection would end the process, along with changes that are not saved yet. The pool only
+// reports idle connections.
+const onConnectionLost = (e: Error) => console.error("Database connection lost", e)
+connectionPool.on("error", onConnectionLost)
+connectionPool.on("connect", (client) => client.on("error", onConnectionLost))
 
 export function closeConnectionPool() {
     connectionPool.end()
@@ -48,8 +53,11 @@ export async function withDBClient<T>(f: (client: PoolClient) => Promise<T>): Pr
         await client.query("BEGIN;SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;")
         return await f(client)
     } finally {
-        await client.query("ROLLBACK;")
-        client.release()
+        try {
+            await client.query("ROLLBACK;")
+        } finally {
+            client.release()
+        }
     }
 }
 
