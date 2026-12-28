@@ -81,7 +81,15 @@ export const DashboardView = ({
                             <RecentBoardsView {...{ recentBoards, boardName }} />
                         </div>
                     </div>
-                    <Welcome {...{ recentBoards, dispatch, eventsFromServer, sessionState }} />
+                    {L.view(serverConfig, (c) =>
+                        c === null ? null : c.creationPasswordRequired ? (
+                            <p data-test="creation-password-info">
+                                You need a password to create a board. To join a board, open the link you got.
+                            </p>
+                        ) : (
+                            <Welcome {...{ recentBoards, dispatch, eventsFromServer, sessionState }} />
+                        ),
+                    )}
                 </main>
             </div>
             <div className={styles.sponsor}>

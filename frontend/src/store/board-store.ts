@@ -32,6 +32,7 @@ import {
     isLocalUIEvent,
     isPersistableBoardItemEvent,
     newISOTimeStamp,
+    DenyAddBoard,
 } from "../../../common/src/domain"
 import { BoardLocalStore } from "./board-local-store"
 import { ServerConnection, getWebSocketRootUrl } from "./server-connection"
@@ -79,6 +80,7 @@ export function BoardStore(
         | ClientToServerRequest
         | LoginResponse
         | AckAddBoard
+        | DenyAddBoard
         | ServerConfig
 
     function tagWithUserFromState(e: PersistableBoardItemEvent): BoardHistoryEntry {

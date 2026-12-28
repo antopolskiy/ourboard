@@ -1,5 +1,6 @@
 import * as Y from "yjs"
 import { AppEvent, Board, CrdtEnabled, checkBoardAccess, defaultBoardSize } from "../../common/src/domain"
+import { mayCreateBoards } from "./board-creation"
 import { addBoard, getBoard } from "./board-state"
 import { yWebSocketServer } from "./board-yjs-server"
 import { assertLoadable } from "./crdt-updates"
@@ -79,6 +80,10 @@ export async function handleCommonEvent(socket: WsWrapper, appEvent: AppEvent): 
             const session = getSession(socket)
             if (session) {
                 const { payload } = appEvent
+                if (!mayCreateBoards(appEvent.password)) {
+                    socket.send(toBuffer({ action: "board.add.denied", boardId: payload.id }))
+                    return true
+                }
                 let template: Board | null = null
                 if ("templateId" in payload && payload.templateId) {
                     const aliased = process.env[`BOARD_ALIAS_${payload.templateId}`]

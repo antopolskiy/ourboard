@@ -125,6 +125,8 @@ Response:
 
 The `accessToken` returned here is required for further API calls in case you set an access policy. So, make sure to save the token.
 
+If the server has a password for creating boards (`BOARD_CREATION_PASSWORD`), send it in the `API_TOKEN` header of this request.
+
 ### PUT /api/v1/board/:boardId
 
 Changes board name and, optionally, access policy. Payload is similar to the POST request above.
@@ -378,6 +380,14 @@ WS_HOST_DEFAULT       Your domain name here, used for routing websocket connecti
 WS_HOST_LOCAL         Your domain name here as well. Is automatically derived from ROOT_URL in latest image.
 WS_PROTOCOL           `wss` for secure, `ws` for non-secure WebSockets. Is automatically derived from ROOT_URL in latest image.
 BOARD_ALIAS_tutorial  Board identifier for the "tutorial" board that will be cloned for new users. Allows you to create a custom tutorial board. For example, the value `782d4942-a438-44c9-ad5f-3187cc1d0a63` is used in ourboard.io, and this points to a publicly readable, but privately editable board
+```
+
+### Limiting who can create boards
+
+By default anyone who can open the site can create boards. To limit that without user accounts, set a password. The browser asks for it when creating or copying a board and remembers it. Joining a board by its link needs no password.
+
+```
+BOARD_CREATION_PASSWORD  Password needed to create boards. Use a long random one, because attempts are not limited. The public example board is not created when this is set.
 ```
 
 ### Authentication configuration

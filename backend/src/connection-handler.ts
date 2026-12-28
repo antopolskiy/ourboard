@@ -1,4 +1,5 @@
 import { AppEvent, Id, Serial, EventWrapper } from "../../common/src/domain"
+import { isCreationPasswordRequired } from "./board-creation"
 import { getActiveBoards } from "./board-state"
 import { getConfig } from "./config"
 import { releaseLocksFor } from "./locker"
@@ -18,6 +19,7 @@ export const connectionHandler = (socket: WsWrapper, handleMessage: MessageHandl
             assetStorageURL: config.storageBackend.assetStorageURL,
             authSupported: config.authSupported,
             crdt: config.crdt,
+            creationPasswordRequired: isCreationPasswordRequired(),
         }),
     )
     socket.onError(() => {

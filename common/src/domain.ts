@@ -216,12 +216,19 @@ export type RecentBoard = RecentBoardAttributes & { opened: ISOTimeStamp; userEm
 export type BoardEvent = { boardId: Id }
 export type UIEvent = BoardItemEvent | ClientToServerRequest | LocalUIEvent
 export type LocalUIEvent = Undo | Redo | SetLocalBoard | GoOnline | BoardLoggedOut | GoOffline | TextFormat
-export type EventFromServer = BoardHistoryEntry | BoardStateSyncEvent | LoginResponse | AckAddBoard | ServerConfig
+export type EventFromServer =
+    | BoardHistoryEntry
+    | BoardStateSyncEvent
+    | LoginResponse
+    | AckAddBoard
+    | DenyAddBoard
+    | ServerConfig
 export type ServerConfig = {
     action: "server.config"
     authSupported: boolean
     assetStorageURL: string
     crdt: "true" | "false" | "opt-in" | "opt-in-authenticated"
+    creationPasswordRequired: boolean
 }
 export type Serial = number
 export type AppEvent =
@@ -231,6 +238,7 @@ export type AppEvent =
     | ClientToServerRequest
     | LoginResponse
     | AckAddBoard
+    | DenyAddBoard
     | ServerConfig
 export type EventWrapper = {
     events: AppEvent[]
@@ -322,8 +330,9 @@ export type BootstrapBoard = { action: "item.bootstrap"; boardId: Id } & BoardCo
 export type LockItem = { action: "item.lock"; boardId: Id; itemId: Id }
 export type UnlockItem = { action: "item.unlock"; boardId: Id; itemId: Id }
 export type GotBoardLocks = { action: "board.locks"; boardId: Id; locks: ItemLocks }
-export type AddBoard = { action: "board.add"; payload: Board | BoardStub }
+export type AddBoard = { action: "board.add"; payload: Board | BoardStub; password?: string }
 export type AckAddBoard = { action: "board.add.ack"; boardId: Id }
+export type DenyAddBoard = { action: "board.add.denied"; boardId: Id }
 export type JoinBoard = { action: "board.join"; boardId: Id; initAtSerial?: Serial }
 export type BringAllToMe = { action: "user.bringAllToMe"; boardId: Id; sessionId: Id; viewRect: Rect; nickname: string }
 export type AssociateBoard = { action: "board.associate"; boardId: Id; lastOpened: ISOTimeStamp }

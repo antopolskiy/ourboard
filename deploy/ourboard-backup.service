@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up OurBoard
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ourboard/current/deploy/backup.sh

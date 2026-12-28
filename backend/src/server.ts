@@ -2,6 +2,7 @@ import dotenv from "dotenv"
 dotenv.config()
 
 import { exampleBoard } from "../../common/src/domain"
+import { isCreationPasswordRequired } from "./board-creation"
 import { awaitSavingChanges } from "./board-state"
 import { createBoard, getBoardInfo } from "./board-store"
 import { initDB } from "./db"
@@ -43,7 +44,8 @@ startWatchdog()
 
 initDB()
     .then(async () => {
-        if (!(await getBoardInfo("default"))) {
+        // The example board is open to everyone, which defeats limiting who can create boards
+        if (!isCreationPasswordRequired() && !(await getBoardInfo("default"))) {
             await createBoard(exampleBoard)
         }
     })

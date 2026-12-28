@@ -38,8 +38,19 @@ export function createBoardAndNavigate(
     navigator: Navigator<Routes>,
     serverEvents: L.EventStream<EventFromServer>,
 ) {
-    dispatch({ action: "board.add", payload: newBoard })
+    let password: string | undefined = localStorage.boardCreationPassword
+    const add = () => dispatch({ action: "board.add", payload: newBoard, password })
     serverEvents.forEach((e) => {
-        if (e.action === "board.add.ack") navigator.navigateByParams(BOARD_PATH, { boardId: newBoard.id })
+        if (e.action === "board.add.ack" && e.boardId === newBoard.id) {
+            if (password) localStorage.boardCreationPassword = password
+            navigator.navigateByParams(BOARD_PATH, { boardId: newBoard.id })
+        }
+        if (e.action === "board.add.denied" && e.boardId === newBoard.id) {
+            const message = password ? "Wrong password. Try again:" : "Password for creating boards:"
+            password = window.prompt(message)?.trim() || undefined
+            // The page stands still while asking. If the connection was lost meanwhile, that has to be noticed first.
+            if (password) setTimeout(add, 200)
+        }
     })
+    add()
 }

@@ -33,6 +33,7 @@ services:
             ROOT_URL: ${ROOT_URL:?}
             DATABASE_URL: postgres://ourboard:${POSTGRES_PASSWORD:?}@db:5432/ourboard
             SESSION_SIGNING_SECRET: ${SESSION_SIGNING_SECRET:?}
+            BOARD_CREATION_PASSWORD: ${BOARD_CREATION_PASSWORD:?}
         ports:
             - 127.0.0.1:${OURBOARD_PORT:-4320}:1337
         volumes:
